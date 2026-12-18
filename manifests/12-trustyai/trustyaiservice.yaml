@@ -1,0 +1,21 @@
+# O componente trustyai já está Managed no DataScienceCluster default-dsc.
+# O nome tem de ser trustyai-service: é o que o dashboard procura no projeto.
+# O operator cria o PVC, a rota e liga o logger do InferenceService do namespace.
+apiVersion: trustyai.opendatahub.io/v1alpha1
+kind: TrustyAIService
+metadata:
+  name: trustyai-service
+  namespace: repositorio
+  labels:
+    app.kubernetes.io/part-of: trustyai
+spec:
+  storage:
+    format: PVC
+    folder: /inputs
+    size: 1Gi
+  data:
+    filename: data.csv
+    format: CSV
+  metrics:
+    schedule: 30s
+    batchSize: 200

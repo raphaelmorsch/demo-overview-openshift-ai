@@ -9,7 +9,7 @@ from kfp import compiler, dsl, kubernetes
 
 IMAGEM = (
     "registry.redhat.io/rhoai/odh-workbench-jupyter-datascience-cpu-py312-rhel9"
-    "@sha256:206018cabeb3389fcfb554cb1850c82e509483a2f98bf963d82031303adaaee5"
+    "@sha256:5dfe612766fcedd0a51501a96ccd3c0a836548396d504dde0547a3670b2f2aa2"
 )
 SEGREDO = {
     "AWS_ACCESS_KEY_ID": "AWS_ACCESS_KEY_ID",
@@ -231,13 +231,19 @@ def implantar(uri: str, job_id: str):
     try:
         atual = pedir("GET", caminho)
         manifesto["metadata"]["resourceVersion"] = atual["metadata"]["resourceVersion"]
+        labels = dict(atual["metadata"].get("labels") or {})
+        labels.update(manifesto["metadata"]["labels"])
+        manifesto["metadata"]["labels"] = labels
+        anotacoes = dict(atual["metadata"].get("annotations") or {})
+        anotacoes.update(manifesto["metadata"]["annotations"])
+        manifesto["metadata"]["annotations"] = anotacoes
         pedir("PUT", caminho, manifesto)
     except urllib.error.HTTPError as erro:
         if erro.code != 404:
             raise
         pedir("POST", f"/apis/serving.kserve.io/v1beta1/namespaces/{namespace}/inferenceservices", manifesto)
 
-    rota = f"/apis/gateway.networking.k8s.io/v1/namespaces/{namespace}/httproutes/fraude-classifier-route"
+    rota = f"/apis/route.openshift.io/v1/namespaces/{namespace}/routes/fraude-classifier"
     try:
         pedir("GET", rota)
     except urllib.error.HTTPError as erro:
@@ -245,33 +251,15 @@ def implantar(uri: str, job_id: str):
             raise
         pedir(
             "POST",
-            f"/apis/gateway.networking.k8s.io/v1/namespaces/{namespace}/httproutes",
+            f"/apis/route.openshift.io/v1/namespaces/{namespace}/routes",
             {
-                "apiVersion": "gateway.networking.k8s.io/v1",
-                "kind": "HTTPRoute",
-                "metadata": {"name": "fraude-classifier-route", "namespace": namespace},
+                "apiVersion": "route.openshift.io/v1",
+                "kind": "Route",
+                "metadata": {"name": "fraude-classifier", "namespace": namespace},
                 "spec": {
-                    "parentRefs": [
-                        {
-                            "name": "openshift-ai-inference",
-                            "namespace": "openshift-ingress",
-                            "sectionName": "https",
-                        }
-                    ],
-                    "hostnames": ["inference-gateway.apps.ocp.p9cjv.sandbox2112.opentlc.com"],
-                    "rules": [
-                        {
-                            "matches": [
-                                {
-                                    "path": {"type": "PathPrefix", "value": "/"},
-                                    "headers": [
-                                        {"name": "X-Model", "type": "Exact", "value": "fraude-classifier"}
-                                    ],
-                                }
-                            ],
-                            "backendRefs": [{"name": "fraude-classifier-predictor", "port": 80}],
-                        }
-                    ],
+                    "to": {"kind": "Service", "name": "fraude-classifier-predictor"},
+                    "port": {"targetPort": "http"},
+                    "tls": {"termination": "edge", "insecureEdgeTerminationPolicy": "Redirect"},
                 },
             },
         )
@@ -297,10 +285,10 @@ def pipeline():
 
     for tarefa in (features, dados, modelo, testes, notas, destino, deploy):
         tarefa.set_caching_options(False)
-        kubernetes.set_cpu_request(tarefa, "250m")
-        kubernetes.set_cpu_limit(tarefa, "1")
-        kubernetes.set_memory_request(tarefa, "2Gi")
-        kubernetes.set_memory_limit(tarefa, "4Gi")
+        tarefa.set_cpu_request("250m")
+        tarefa.set_cpu_limit("1")
+        tarefa.set_memory_request("2Gi")
+        tarefa.set_memory_limit("4Gi")
     for tarefa in (dados, destino):
         kubernetes.use_secret_as_env(tarefa, secret_name="dados", secret_key_to_env=SEGREDO)
 

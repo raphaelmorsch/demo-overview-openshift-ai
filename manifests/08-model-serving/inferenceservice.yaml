@@ -5,9 +5,14 @@ metadata:
   namespace: repositorio
   labels:
     opendatahub.io/dashboard: "true"
+    modelregistry.opendatahub.io/name: repositorio
+    modelregistry.opendatahub.io/registered-model-id: "1"
+    modelregistry.opendatahub.io/model-version-id: "2"
+    modelregistry.opendatahub.io/inference-service-id: "4"
   annotations:
     openshift.io/display-name: Classificador de fraude
     openshift.io/description: Classificador tabular de fraude treinado com as features do Spark.
+    modelregistry.opendatahub.io/model-version-name: "1"
     opendatahub.io/hardware-profile-name: default-profile
     opendatahub.io/hardware-profile-namespace: redhat-ods-applications
     security.opendatahub.io/enable-auth: "false"

@@ -1,0 +1,20 @@
+# A Role registry-user-repositorio e o grupo repositorio-users são criados pelo
+# operator junto com o ModelRegistry. Este binding libera as service accounts
+# do projeto repositorio. O usuário admin entra no grupo:
+#   oc adm groups add-users repositorio-users admin
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: repositorio-projeto
+  namespace: rhoai-model-registries
+  labels:
+    app.kubernetes.io/part-of: model-registry
+    app.kubernetes.io/name: repositorio
+subjects:
+  - kind: Group
+    apiGroup: rbac.authorization.k8s.io
+    name: system:serviceaccounts:repositorio
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: registry-user-repositorio

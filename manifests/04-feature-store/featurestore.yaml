@@ -7,3 +7,32 @@ metadata:
     feature-store-ui: enabled
 spec:
   feastProject: fraude
+  services:
+    registry:
+      local:
+        server:
+          restAPI: true
+          grpc: true
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 2Gi
+    offlineStore:
+      persistence:
+        file:
+          type: file
+    onlineStore:
+      server:
+        resources:
+          requests:
+            cpu: 100m
+            memory: 512Mi
+          limits:
+            cpu: "1"
+            memory: 2Gi
+      persistence:
+        file:
+          path: /feast-data/online_store.db

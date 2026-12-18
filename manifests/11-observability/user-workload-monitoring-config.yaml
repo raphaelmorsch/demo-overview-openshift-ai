@@ -1,0 +1,11 @@
+# O webhook do OpenShift 4.20 recusa prometheus.replicas neste ConfigMap.
+# Com um nó só, o Prometheus de user-workload sobe uma réplica.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: user-workload-monitoring-config
+  namespace: openshift-user-workload-monitoring
+data:
+  config.yaml: |
+    prometheus:
+      retention: 24h

@@ -1,0 +1,27 @@
+# O componente modelregistry já está Managed no DataScienceCluster default-dsc,
+# com registriesNamespace rhoai-model-registries. Este objeto cria a instância.
+# O operator sobe o PostgreSQL e grava a senha no secret
+# repositorio-postgres-credentials. Não coloque essa senha aqui.
+apiVersion: modelregistry.opendatahub.io/v1beta1
+kind: ModelRegistry
+metadata:
+  name: repositorio
+  namespace: rhoai-model-registries
+  annotations:
+    openshift.io/display-name: Registro de modelos
+    openshift.io/description: Metadados do classificador de fraude treinado no projeto Repositório.
+spec:
+  kubeRBACProxy:
+    port: 8443
+    routePort: 443
+    serviceRoute: enabled
+  rest:
+    port: 8080
+    serviceRoute: disabled
+  postgres:
+    generateDeployment: true
+    database: model_registry
+    username: modelregistry
+    port: 5432
+    skipDBCreation: false
+    sslMode: disable

@@ -1,0 +1,10 @@
+# Liga o user-workload monitoring. Sem isso o Thanos da plataforma
+# não enxerga as métricas do vLLM e o dashboard de LLMs fica vazio.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cluster-monitoring-config
+  namespace: openshift-monitoring
+data:
+  config.yaml: |
+    enableUserWorkload: true

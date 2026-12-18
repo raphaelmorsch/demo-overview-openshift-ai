@@ -24,7 +24,7 @@ spec:
         defaultMode: 292
   containers:
     - name: kserve-container
-      image: registry.redhat.io/rhoai/odh-workbench-jupyter-datascience-cpu-py312-rhel9@sha256:206018cabeb3389fcfb554cb1850c82e509483a2f98bf963d82031303adaaee5
+      image: registry.redhat.io/rhoai/odh-workbench-jupyter-datascience-cpu-py312-rhel9@sha256:5dfe612766fcedd0a51501a96ccd3c0a836548396d504dde0547a3670b2f2aa2
       command: ["python", "/opt/serve/serve.py"]
       ports:
         - containerPort: 8080

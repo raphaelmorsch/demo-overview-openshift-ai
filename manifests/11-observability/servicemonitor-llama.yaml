@@ -1,0 +1,51 @@
+# O ServiceMonitor do InferenceService não aceita metricRelabelings:
+# o controller do KServe devolve o spec ao caminho /metrics. Este objeto
+# fica de fora do ownerReference e publica as labels que o dashboard
+# "AI / Model Serving / LLMs / Model Performance & Usage" filtra.
+# O segundo endpoint copia as séries vllm: para o prefixo kserve_vllm:.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: llama-32-3b-instruct-llm-dashboard
+  namespace: my-first-model
+  labels:
+    monitoring.opendatahub.io/scrape: "true"
+    app.kubernetes.io/part-of: kserve
+spec:
+  selector:
+    matchLabels:
+      name: llama-32-3b-instruct-metrics
+  endpoints:
+    - port: llama-32-3b-instruct-metrics
+      path: /metrics
+      interval: 30s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_name]
+          targetLabel: k8s_pod_name
+      metricRelabelings:
+        - action: replace
+          targetLabel: llm_isvc_name
+          replacement: llama-32-3b-instruct
+        - action: replace
+          targetLabel: llm_isvc_role
+          replacement: both
+        - action: replace
+          targetLabel: llm_isvc_component
+          replacement: engine
+    - port: llama-32-3b-instruct-metrics
+      path: /metrics
+      interval: 30s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_name]
+          targetLabel: k8s_pod_name
+      metricRelabelings:
+        - sourceLabels: [__name__]
+          regex: vllm:.+
+          action: keep
+        - sourceLabels: [__name__]
+          regex: vllm:(.+)
+          targetLabel: __name__
+          replacement: kserve_vllm:$1
+        - action: replace
+          targetLabel: namespace
+          replacement: my-first-model

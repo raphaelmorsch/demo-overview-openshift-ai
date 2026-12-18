@@ -76,7 +76,7 @@ spec:
             - name: shm
               mountPath: /dev/shm
         - name: kube-rbac-proxy
-          image: registry.redhat.io/rhoai/odh-kube-rbac-proxy-rhel9@sha256:b64105d53ab3f7d477652b2f29c90636fe272891cce71620ceadf0bf2eb3e323
+          image: registry.redhat.io/rhoai/odh-kube-rbac-proxy-rhel9@sha256:ece237877224793b19ffdb729f0a681e667f24f8c945a04d7b0c7de8ab53f408
           imagePullPolicy: Always
           args:
             - --secure-listen-address=0.0.0.0:8443

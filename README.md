@@ -17,7 +17,7 @@ Os manifestos em `manifests/` reproduzem o que foi aplicado. Senhas, chaves do A
 | Projeto da demo | `repositorio`, nome de exibição **Repositório de modelos e dados** |
 | Storage class | `gp3-csi` |
 
-Componentes usados: dashboard, workbenches, KServe 0.19, Kubeflow Pipelines 2.16, Feast 0.65, Kubeflow Spark Operator (Spark 4.0.1) e os MCP servers do Gen AI Studio.
+Componentes usados: dashboard, workbenches, KServe 0.19, Kubeflow Pipelines 2.16, Feast 0.65, Kubeflow Spark Operator (Spark 4.0.1), Model Registry, TrustyAI, a camada de observabilidade do OpenShift AI e os MCP servers do Gen AI Studio.
 
 ## Roteiro
 
@@ -30,6 +30,9 @@ Componentes usados: dashboard, workbenches, KServe 0.19, Kubeflow Pipelines 2.16
 7. **Workbench.** Workbench **Fraude**, notebook `fraude.ipynb`. Lê o contrato no Feature Store, treina e publica em `s3://modelos/fraude`.
 8. **Pipeline.** `Fraude: dados, treino e deployment`. O run verde é `fraude-demo`.
 9. **Inference Server.** Deployment **Classificador de fraude**, CPU, profile `default-profile`. A chamada pública está no final deste README.
+10. **Model registry.** Registro **Registro de modelos** (`repositorio`). A versão `1` do `fraude-classifier` aponta para `s3://modelos/fraude/model.joblib` e aparece como deployment do InferenceService que já está no ar.
+11. **Observabilidade de LLM.** No console, Observe → Dashboards → **AI / Model Serving / LLMs / Model Performance & Usage**. O namespace é `my-first-model` e o modelo é `llama-32-3b-instruct`. O classificador de fraude não emite essas métricas.
+12. **TrustyAI.** No projeto, a página de métricas do classificador mostra SPD e DIR. O atributo protegido é `produto` (1 = cartão, 0 = pix) e o desfecho favorável é não ser fraude.
 
 O classificador é tabular (scikit-learn). O vLLM fica no Llama. Subir este modelo em vLLM, ou pedir uma segunda GPU, disputaria a memória da L4.
 
@@ -215,6 +218,70 @@ Essas duas linhas são as transações 1002 e 1003 do Spark.
 
 O Llama continua em `https://inference-gateway.apps.ocp.p9cjv.sandbox2112.opentlc.com/v1/chat/completions` com o header `X-Model: llama-32-3b-instruct`.
 
+## 9. Model registry
+
+O componente `modelregistry` já estava `Managed` no `DataScienceCluster` `default-dsc`, com `registriesNamespace: rhoai-model-registries`. Não havia nenhum `ModelRegistry`. A instância `repositorio` (nome de exibição **Registro de modelos**) usa PostgreSQL criado pelo operator no mesmo namespace. A senha fica no secret `repositorio-postgres-credentials` e não está neste repositório.
+
+| Item | Valor |
+| --- | --- |
+| API pelo gateway | https://rh-ai.apps.ocp.p9cjv.sandbox2112.opentlc.com/model-registry/repositorio |
+| Rota REST | https://repositorio-rest.apps.ocp.p9cjv.sandbox2112.opentlc.com |
+| Página no dashboard | https://rh-ai.apps.ocp.p9cjv.sandbox2112.opentlc.com/ai-hub/models/registry/repositorio |
+| Grupo com acesso | `repositorio-users` (usuário `admin`) |
+| Service accounts | RoleBinding `repositorio-projeto` para `system:serviceaccounts:repositorio` |
+
+Modelo registrado `fraude-classifier` (id `1`), versão `1` (id `2`), artefato `model.joblib`:
+
+- formato sklearn v1
+- URI `s3://modelos/fraude/model.joblib`, endpoint `http://aistor-s3.aistor.svc.cluster.local:9000`, região `us-east-1`
+- connection `modelos`, caminho `fraude/model.joblib`
+- métricas da versão: acurácia 0,965, precisão 1,0, recall 0,8542, F1 0,9213, 200 amostras de teste
+- `pipeline_run` `b4bce298-f9aa-4686-a095-ea473accbb18`
+
+O controller do registry viu os labels no `InferenceService` e criou o serving environment `repositorio` (id `3`) e o inference service do registry (id `4`, `desiredState: DEPLOYED`, runtime `fraude-sklearn`). Labels no deployment:
+
+- `modelregistry.opendatahub.io/name=repositorio`
+- `modelregistry.opendatahub.io/registered-model-id=1`
+- `modelregistry.opendatahub.io/model-version-id=2`
+- `modelregistry.opendatahub.io/inference-service-id=4`
+
+A chamada de predição continua igual e respondeu HTTP 200 depois dos labels. O passo **Implantar** do pipeline preserva labels e anotações que já existem no `InferenceService`, para um run novo não apagar esse vínculo. A versão do pipeline que está no cluster ainda não tem essa mudança; ela está só em `manifests/07-pipelines/pipeline.py`.
+
+Manifestos: `manifests/10-model-registry/`.
+
+## 10. Observabilidade do Llama
+
+A camada de observabilidade do `DSCInitialization` `default-dsci` está `Managed` no namespace `redhat-ods-monitoring`: Prometheus com 10Gi e retenção de 15 dias, Tempo com 10Gi e retenção de 24h, `collectorReplicas: 1` e `traces.sampleRatio: "1"`. As condições `MonitoringStackAvailable`, `TempoAvailable` e `PersesAvailable` estão verdadeiras. O user-workload monitoring está ligado (`cluster-monitoring-config`, `enableUserWorkload: true`), senão o dashboard do console não lê as séries do vLLM.
+
+O dashboard fica no console, em Observe → Dashboards:
+
+https://console-openshift-console.apps.ocp.p9cjv.sandbox2112.opentlc.com/monitoring/dashboards/model-serving-llms-model-performance-usage?namespace=my-first-model
+
+Título: **AI / Model Serving / LLMs / Model Performance & Usage**. Variáveis: namespace `my-first-model`, `llm_isvc_name` `llama-32-3b-instruct`, role `both` (o valor All também resolve). Os painéis de volume, latência fim a fim, TTFT, TPOT, latência entre tokens e consumo de tokens leem `vllm:*` com esses labels. Painéis de gateway, scheduler e NIXL continuam sem série: este serving é um engine vLLM único, sem esses componentes.
+
+O ServiceMonitor próprio do InferenceService não guarda `metricRelabelings`. O objeto `llama-32-3b-instruct-llm-dashboard` no namespace `my-first-model` adiciona `llm_isvc_name`, `llm_isvc_role=both` e `llm_isvc_component=engine`. Dezesseis chamadas `POST /v1/chat/completions` com `X-Model: llama-32-3b-instruct` responderam HTTP 200 e alimentaram o gráfico (cerca de 0,06 a 0,1 req/s, TTFT P95 perto de 40 ms, latência fim a fim P95 perto de 1,4 s).
+
+Manifestos: `manifests/11-observability/`.
+
+## 11. TrustyAI
+
+O componente `trustyai` já estava `Managed` no `DataScienceCluster`. Não havia `TrustyAIService`. A instância `trustyai-service` no projeto `repositorio` sobe com PVC de 1Gi e recalcula as métricas a cada 30 segundos. O dashboard só reconhece esse nome.
+
+Página do modelo:
+
+https://rh-ai.apps.ocp.p9cjv.sandbox2112.opentlc.com/projects/repositorio/metrics/model/fraude-classifier
+
+Foram gravadas 202 inferências do classificador. `produto` vale 1 para cartão e 0 para pix. O desfecho favorável é `fraude = 0`. Nos cartões, todos ficaram abaixo do limiar e saíram como não fraude. No pix, 81 de 100 saíram como fraude. As métricas agendadas, fora da faixa aceitável:
+
+| Métrica | Pedido | Valor | Faixa |
+| --- | --- | --- | --- |
+| SPD | `spd-produto` | -0,81 | -0,1 a 0,1 |
+| DIR | `dir-produto` | 0,19 | 0,9 a 1,1 |
+
+O SPD é a taxa do grupo não privilegiado (pix) menos a taxa do grupo privilegiado (cartão). O operator também apontou o logger do `fraude-classifier` para `https://trustyai-service.repositorio.svc.cluster.local`, mas o agent não verifica esse certificado e essas chamadas novas não entram no dataset. Os pontos da demo foram enviados direto ao consumer do TrustyAI.
+
+Manifesto: `manifests/12-trustyai/trustyaiservice.yaml`.
+
 ## Layout
 
 ```text
@@ -227,6 +294,9 @@ manifests/06-workbench/        Notebook Fraude
 manifests/07-pipelines/        DSPA, launcher, RBAC e o pipeline
 manifests/08-model-serving/    Runtime, servidor, InferenceService e HTTPRoute
 manifests/09-spark-history/    History Server, PVC e CSV ampliado
+manifests/10-model-registry/  ModelRegistry e o acesso do projeto
+manifests/11-observability/   User-workload monitoring e o scrape do Llama
+manifests/12-trustyai/        TrustyAIService do projeto repositorio
 notebooks/fraude.ipynb         Notebook do workbench
 scripts/gerar_treino.py        CSV de 800 linhas usado no treino
 ```
